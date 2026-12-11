@@ -1136,7 +1136,7 @@ function buildCityColorMap(stops) {
 
 // Which folded (<12h) layovers get a transit-details bubble on the itinerary. Add a city
 // here to annotate its layover; anything not listed (e.g. the HCMC hop home) stays hidden.
-const TRANSIT_BUBBLE_CITIES = ['Bangkok', 'Singapore'];
+const TRANSIT_BUBBLE_CITIES = ['Bangkok', 'Singapore', 'Ho Chi Minh City'];
 
 function renderItinerary() {
   const panel = $('#itinerary-panel');
@@ -1296,12 +1296,20 @@ function renderItinerary() {
     // Drawn in the SVG so the line meets the bar exactly at the join.
     (s.transits || []).forEach(t => {
       if (!TRANSIT_BUBBLE_CITIES.some(c => c.toLowerCase() === t.via.toLowerCase())) return;
-      const bw = 140, bh = 64, by = 10;
-      const bx = Math.max(6, Math.min(width - bw - 6, x2 - bw / 2));   // keep the bubble on-canvas near the edges
+      const head = t.via + ' transit · ' + fmtDur(t.depTime - t.landTime);
+      const bw = Math.max(140, Math.round(head.length * 5.1) + 18), bh = 64, by = 10;   // widen for long city names
+      // Centre on the join, but stay clear of the next stop's photo connector line and on-canvas.
+      const next = merged[i + 1];
+      let bxWant = x2 - bw / 2;
+      if (next && !next.below && next.hotel) {
+        const nextCx = x2 + ((next.unitWidth / totalUnits) * inner) / 2;
+        bxWant = Math.min(bxWant, nextCx - 10 - bw);
+      }
+      const bx = Math.max(6, Math.min(width - bw - 6, bxWant));
       const lx = bx + 8, rx = bx + bw - 8;
       transitEls.push(
         `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="7" fill="#FDFBF7" stroke="#C9C0AB" stroke-width="1" />` +
-        `<text x="${lx}" y="${by + 15}" font-family="Manrope, sans-serif" font-size="9" font-weight="700" fill="#B86842">${escapeHtml(t.via)} transit · ${fmtDur(t.depTime - t.landTime)}</text>` +
+        `<text x="${lx}" y="${by + 15}" font-family="Manrope, sans-serif" font-size="9" font-weight="700" fill="#B86842">${escapeHtml(head)}</text>` +
         tRow(lx, rx, by + 30, t.fromCity + ' dep', d(t.outTime, true)) +
         tRow(lx, rx, by + 43, t.via + ' land', d(t.landTime, true)) +
         tRow(lx, rx, by + 56, t.via + ' dep', d(t.depTime, true)) +
@@ -1707,6 +1715,11 @@ async function onSignedIn() {
   }
 }
 
+// Excel stores times as day fractions, so 15:15 can come back as 15:14:59.99. Snap to the minute.
+function roundToMinute(dt) {
+  return (dt instanceof Date && !isNaN(dt)) ? new Date(Math.round(dt.getTime() / 60000) * 60000) : dt;
+}
+
 async function loadItineraryFromCloud() {
   try {
     const buf = await downloadFile(`${ONEDRIVE_ROOT}/itinerary.xlsx`);
@@ -1726,8 +1739,8 @@ async function loadItineraryFromCloud() {
         order:    Number(r[1]) || 0,
         from:     (r[2] || '').toString().trim(),
         to:       (r[3] || '').toString().trim(),
-        departs:  parseDateLoose(r[4]),
-        arrives:  parseDateLoose(r[5]),
+        departs:  roundToMinute(parseDateLoose(r[4])),
+        arrives:  roundToMinute(parseDateLoose(r[5])),
         hotel:    (r[6] || '').toString().trim(),
         image:    (r[7] || '').toString().trim()
       };
